@@ -1,0 +1,15 @@
+# Reference Sample: Weekly Dependabot Updates for SHA-Pinned GitHub Actions
+# Blog post: https://reggiepangilinan.com/blog/securing-github-actions-ai-era-hashicorp-vault-breach
+#
+# Dependabot automatically resolves `# v7` comments alongside 40-char SHAs
+# and opens clean PRs whenever a newer immutable commit is released.
+
+version: 2
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    labels:
+      - "dependencies"
+      - "github-actions"

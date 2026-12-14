@@ -1,0 +1,69 @@
+# Reference Sample: Hardened GitHub Actions Workflow
+# Blog post: https://reggiepangilinan.com/blog/securing-github-actions-ai-era-hashicorp-vault-breach
+#
+# Key controls illustrated here:
+# 1. Top-level `permissions: {}` denies all GITHUB_TOKEN scopes by default.
+# 2. Every third-party action is pinned to an immutable 40-char commit SHA (not a mutable tag).
+# 3. `persist-credentials: false` stops checkout from saving tokens into `.git/config`.
+# 4. Git pushes authenticate with an ephemeral per-command header instead of on-disk credentials.
+
+name: Hardened Automation Example
+
+on:
+  push:
+    branches: [main]
+
+# Deny-all by default; grant only what each individual job strictly requires
+permissions: {}
+
+jobs:
+  verify:
+    name: Read-Only Verification
+    runs-on: ubuntu-latest
+    # Explicitly narrow token scope for this job only
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout (SHA-pinned, no persisted credentials)
+        # Always pin to a full 40-char commit SHA, with the major version in a comment for Dependabot
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js (SHA-pinned)
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install & verify (zero secrets exposed to untrusted npm scripts)
+        run: |
+          npm ci
+          npm run lint
+          npm run type-check
+          npm test
+          npm run build
+
+  publish-artifact:
+    name: Scoped Write Job (runs only after verify succeeds)
+    needs: verify
+    runs-on: ubuntu-latest
+    # On public repos or GitHub Pro/Team/Enterprise, bind sensitive jobs to a protected Environment
+    # environment: production-automation
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout without writing credentials to .git/config
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Commit & push using an ephemeral authorization header
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # Ephemeral auth: token never touches .git/config on disk
+          AUTH_HEADER=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')
+          git -c http.https://github.com/.extraheader="AUTHORIZATION: basic ${AUTH_HEADER}" push origin HEAD:main
