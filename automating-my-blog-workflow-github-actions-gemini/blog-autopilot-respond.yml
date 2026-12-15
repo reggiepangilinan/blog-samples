@@ -1,0 +1,43 @@
+# Reference Sample: Owner-Locked Blog Autopilot Issue Responder
+# Blog post: https://reggiepangilinan.com/blog/automating-my-blog-workflow-github-actions-gemini
+#
+# Listens for Gmail-to-GitHub replies on pitch issues, enforces an owner-only actor
+# lock before touching any AI secret, and runs origin/main's latest autopilot script.
+
+name: Blog Autopilot — Respond
+
+on:
+  issue_comment:
+    types: [created]
+
+permissions: {}
+
+jobs:
+  respond:
+    # Owner-only actor lock: blocks external users or bots from triggering AI calls
+    if: >-
+      github.actor == github.repository_owner &&
+      !github.event.issue.pull_request
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+    steps:
+      - name: Checkout main (always run the latest autopilot script)
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6
+        with:
+          node-version: '22'
+
+      - name: Grill or draft blog post from owner reply
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+        run: node scripts/blog-autopilot.js respond

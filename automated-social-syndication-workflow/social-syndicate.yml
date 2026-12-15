@@ -1,0 +1,49 @@
+# Reference Sample: Hardened Daily Social Syndication Workflow
+# Blog post: https://reggiepangilinan.com/blog/automated-social-syndication-workflow
+#
+# Runs once daily at an off-peak minute (00:23 UTC) or on manual dispatch,
+# checks out with `persist-credentials: false`, syndicates new posts via Buffer,
+# and commits the updated JSON ledger back with an ephemeral push header.
+
+name: Social Syndication
+
+on:
+  schedule:
+    - cron: '23 0 * * *' # Once daily at 00:23 UTC (avoids top-of-hour runner queues)
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  syndicate:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6
+        with:
+          node-version: '22'
+
+      - name: Syndicate unsent posts via Buffer GraphQL
+        env:
+          BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY }}
+        run: node scripts/social/syndicate.js
+
+      - name: Commit updated ledger (ephemeral auth, skip CI)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ -n "$(git status --porcelain data/social-syndication.json)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add data/social-syndication.json
+            git commit -m "chore(social): record syndicated posts [skip ci]"
+            AUTH=$(printf "x-access-token:%s" "$GH_TOKEN" | base64 -w0)
+            git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $AUTH" push origin HEAD:main
+          fi
